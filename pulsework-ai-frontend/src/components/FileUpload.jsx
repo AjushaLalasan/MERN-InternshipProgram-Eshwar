@@ -65,6 +65,8 @@ function FileUpload() {
 
         {selectedFile?.[0] && <p>Selected: {selectedFile[0].name}</p>}
 
+        <br></br>
+        <br></br>
         <button type="submit" disabled={isSubmitting}>
           {isSubmitting ? "Uploading..." : "Upload File"}
         </button>
@@ -73,7 +75,7 @@ function FileUpload() {
       {uploadedImage && (
         <div>
           <h3>Uploaded Image</h3>
-          <img src={uploadedImage} alt="Uploaded" width="200" />
+          <img src={uploadedImage} alt="Uploaded" width="500" />
         </div>
       )}
     </div>
