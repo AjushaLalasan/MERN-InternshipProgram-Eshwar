@@ -1,4 +1,5 @@
 const File = require("../models/File");
+const cloudinary = require("../config/cloudinary");
 
 const uploadFile = async (req, res) => {
   try {
@@ -8,11 +9,21 @@ const uploadFile = async (req, res) => {
       });
     }
 
-    // Store uploaded file details in MongoDB
+    // Upload file to Cloudinary
+    const result = await cloudinary.uploader.upload(
+      `data:${req.file.mimetype};base64,${req.file.buffer.toString("base64")}`,
+      {
+        folder: "pulseworks/files",
+        resource_type: "auto",
+      },
+    );
+
+    // Store Cloudinary details in MongoDB
     const fileData = new File({
-      filename: req.file.filename,
+      filename: result.public_id,
       originalName: req.file.originalname,
-      path: `/uploads/${req.file.filename}`,
+      url: result.secure_url,
+      publicId: result.public_id,
       size: req.file.size,
       mimetype: req.file.mimetype,
     });
@@ -20,7 +31,7 @@ const uploadFile = async (req, res) => {
     await fileData.save();
 
     res.status(201).json({
-      message: "File uploaded and details saved successfully",
+      message: "File uploaded to Cloudinary successfully",
       file: fileData,
     });
   } catch (error) {

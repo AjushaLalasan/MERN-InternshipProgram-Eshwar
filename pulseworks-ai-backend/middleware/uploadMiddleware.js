@@ -1,61 +1,34 @@
 const multer = require("multer");
 const path = require("path");
-const fs = require("fs");
-const crypto = require("crypto");
 
-// Upload directory
-const uploadPath = path.join(__dirname, "../uploads");
+const storage = multer.memoryStorage();
 
-// Create folder if it does not exist
-if (!fs.existsSync(uploadPath)) {
-  fs.mkdirSync(uploadPath, { recursive: true });
-}
+const allowedExtensions = [".jpg", ".jpeg", ".png", ".pdf"];
 
-// 1. Configure storage
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, uploadPath);
-  },
+const allowedMimeTypes = ["image/jpeg", "image/png", "application/pdf"];
 
-  filename: (req, file, cb) => {
-    const extension = path.extname(file.originalname).toLowerCase();
-
-    const uniqueName = crypto.randomUUID() + extension;
-
-    cb(null, uniqueName);
-  },
-});
-
-// 2. Allowed extensions and MIME types
-const allowedFiles = {
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".png": "image/png",
-  ".pdf": "application/pdf",
-};
-
-// 3. File validation
 const fileFilter = (req, file, cb) => {
-  const extension = path.extname(file.originalname).toLowerCase();
+  const ext = path.extname(file.originalname).toLowerCase();
 
-  const mimeType = allowedFiles[extension];
-
-  if (mimeType && file.mimetype === mimeType) {
+  if (
+    allowedExtensions.includes(ext) &&
+    allowedMimeTypes.includes(file.mimetype)
+  ) {
     cb(null, true);
   } else {
-    cb(new Error("Only JPG, JPEG, PNG and PDF files are allowed!"));
+    const error = new Error("Only JPG, JPEG, PNG and PDF files are allowed!");
+
+    error.statusCode = 400;
+    cb(error);
   }
 };
 
-// 4. Multer configuration
 const upload = multer({
-  storage: storage,
-
+  storage,
   limits: {
-    fileSize: 2 * 1024 * 1024, // 2 MB
+    fileSize: 2 * 1024 * 1024,
   },
-
-  fileFilter: fileFilter,
+  fileFilter,
 });
 
 module.exports = upload;
