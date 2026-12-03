@@ -4,7 +4,7 @@ import FileUpload from "./components/FileUpload";
 function App() {
   return (
     <>
-      {/* <Employee /> */}
+      <Employee />
       <FileUpload />
     </>
   );
