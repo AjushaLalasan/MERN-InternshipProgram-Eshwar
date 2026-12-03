@@ -5,6 +5,16 @@ const User = require("../models/User");
 const cloudinary = require("../config/cloudinaryConfig");
 const generateToken = require("../utils/generateToken");
 
+// Set JWT in HttpOnly cookie
+const setTokenCookie = (res, token) => {
+  res.cookie("token", token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    maxAge: 24 * 60 * 60 * 1000,
+  });
+};
+
 // Upload profile image to Cloudinary
 const uploadToCloudinary = (buffer) => {
   return new Promise((resolve, reject) => {
@@ -75,13 +85,15 @@ exports.register = async (req, res, next) => {
       profileImagePublicId: uploadedImage.public_id,
     });
 
-    // Generate JWT with user ID and role
+    // Generate JWT
     const token = generateToken(user._id, user.role);
+
+    // Store JWT in cookie
+    setTokenCookie(res, token);
 
     res.status(201).json({
       success: true,
       message: "Registration successful",
-      token,
       user: {
         id: user._id,
         name: user.name,
@@ -132,13 +144,15 @@ exports.login = async (req, res, next) => {
       throw error;
     }
 
-    // Generate JWT with user ID and role
+    // Generate JWT
     const token = generateToken(user._id, user.role);
+
+    // Store JWT in cookie
+    setTokenCookie(res, token);
 
     res.status(200).json({
       success: true,
       message: "Login successful",
-      token,
       user: {
         id: user._id,
         name: user.name,
@@ -164,6 +178,24 @@ exports.getMe = async (req, res, next) => {
         profileImage: req.user.profileImage,
         role: req.user.role,
       },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Logout
+exports.logout = async (req, res, next) => {
+  try {
+    res.clearCookie("token", {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+    });
+
+    res.status(200).json({
+      success: true,
+      message: "Logout successful",
     });
   } catch (error) {
     next(error);

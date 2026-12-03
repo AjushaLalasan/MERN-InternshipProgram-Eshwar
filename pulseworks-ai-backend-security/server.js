@@ -11,7 +11,7 @@ const adminUserRoutes = require("./routes/adminUserRoutes");
 
 const notFoundMiddleware = require("./middleware/notFoundMiddleware");
 const errorMiddleware = require("./middleware/errorMiddleware");
-
+const cookieParser = require("cookie-parser");
 const app = express();
 
 const PORT = process.env.PORT || 3000;
@@ -21,7 +21,7 @@ app.use(helmet());
 app.use(corsConfig);
 
 app.use(express.json({ limit: "10kb" }));
-
+app.use(cookieParser());
 // Health check
 app.get("/", (req, res) => {
   res.json({
