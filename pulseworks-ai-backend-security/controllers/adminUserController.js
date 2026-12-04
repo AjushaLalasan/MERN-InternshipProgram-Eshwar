@@ -1,8 +1,13 @@
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
-const User = require("../models/User");
 
-// Reusable safe response
+const User = require("../models/User");
+const Activity = require("../models/Activity");
+
+// ==========================================
+// SAFE USER RESPONSE
+// ==========================================
+
 const safeUser = (user) => ({
   _id: user._id,
   name: user.name,
@@ -14,7 +19,10 @@ const safeUser = (user) => ({
   updatedAt: user.updatedAt,
 });
 
-// Validate MongoDB ObjectId
+// ==========================================
+// VALIDATE MONGODB OBJECT ID
+// ==========================================
+
 const validateUserId = (id) => {
   if (!mongoose.Types.ObjectId.isValid(id)) {
     const error = new Error("Invalid user ID.");
@@ -23,11 +31,56 @@ const validateUserId = (id) => {
   }
 };
 
+// ==========================================
+// REUSABLE ACTIVITY LOGGING
+// ==========================================
+
+const logActivity = async ({ req, action, description, targetUser }) => {
+  const activity = await Activity.create({
+    user: req.user._id,
+    actorName: req.user.name || req.user.email || "Admin",
+    action,
+    description,
+    targetUser: targetUser._id,
+    targetUserName: targetUser.name,
+    targetUserEmail: targetUser.email,
+  });
+
+  // Get Socket.IO instance
+  const io = req.app.get("io");
+
+  // Broadcast activity to connected clients
+  if (io) {
+    io.emit("activity:new", activity.toObject());
+  }
+
+  console.log("Activity saved:", action);
+
+  return activity;
+};
+
+// ==========================================
+// SAFELY LOG ACTIVITY
+// ==========================================
+
+const safelyLogActivity = async (activityData) => {
+  try {
+    return await logActivity(activityData);
+  } catch (error) {
+    console.error("Activity logging failed:", error);
+    return null;
+  }
+};
+
+// ==========================================
+// GET ALL USERS
 // GET /api/admin/users
-// Get all users
+// ==========================================
+
 const getAllUsers = async (req, res, next) => {
   try {
     let page = Math.max(1, parseInt(req.query.page, 10) || 1);
+
     let limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
 
     const search = (req.query.search || "").trim();
@@ -87,8 +140,11 @@ const getAllUsers = async (req, res, next) => {
   }
 };
 
+// ==========================================
+// GET USER BY ID
 // GET /api/admin/users/:id
-// Get user by ID
+// ==========================================
+
 const getUserById = async (req, res, next) => {
   try {
     validateUserId(req.params.id);
@@ -110,12 +166,16 @@ const getUserById = async (req, res, next) => {
   }
 };
 
+// ==========================================
+// CREATE USER
 // POST /api/admin/users
-// Create a new user
+// ==========================================
+
 const createUser = async (req, res, next) => {
   try {
     const { name, email, password, role } = req.body;
 
+    // Validate required fields
     if (
       typeof name !== "string" ||
       typeof email !== "string" ||
@@ -129,8 +189,10 @@ const createUser = async (req, res, next) => {
       throw error;
     }
 
+    // Normalize email
     const normalizedEmail = email.trim().toLowerCase();
 
+    // Validate email
     const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     if (!emailPattern.test(normalizedEmail)) {
@@ -139,24 +201,28 @@ const createUser = async (req, res, next) => {
       throw error;
     }
 
+    // Validate name
     if (name.trim().length < 2 || name.trim().length > 50) {
       const error = new Error("Name must contain between 2 and 50 characters.");
       error.statusCode = 400;
       throw error;
     }
 
+    // Validate password
     if (password.length < 8) {
       const error = new Error("Password must contain at least 8 characters.");
       error.statusCode = 400;
       throw error;
     }
 
+    // Validate role
     if (role && !["user", "admin"].includes(role)) {
       const error = new Error("Invalid user role.");
       error.statusCode = 400;
       throw error;
     }
 
+    // Check duplicate email
     const existingUser = await User.findOne({
       email: normalizedEmail,
     });
@@ -167,8 +233,10 @@ const createUser = async (req, res, next) => {
       throw error;
     }
 
+    // Hash password
     const hashedPassword = await bcrypt.hash(password, 12);
 
+    // Save user in MongoDB
     const user = await User.create({
       name: name.trim(),
       email: normalizedEmail,
@@ -177,9 +245,20 @@ const createUser = async (req, res, next) => {
       isActive: true,
     });
 
+    console.log("User saved successfully:", user.email);
+
+    // Save and broadcast activity
+    const activity = await safelyLogActivity({
+      req,
+      action: "USER_CREATED",
+      description: `${req.user.name} created a new user`,
+      targetUser: user,
+    });
+
     res.status(201).json({
       success: true,
       message: "User created successfully.",
+      activityLogged: Boolean(activity),
       user: safeUser(user),
     });
   } catch (error) {
@@ -192,8 +271,11 @@ const createUser = async (req, res, next) => {
   }
 };
 
+// ==========================================
+// UPDATE USER
 // PUT /api/admin/users/:id
-// Update user
+// ==========================================
+
 const updateUser = async (req, res, next) => {
   try {
     validateUserId(req.params.id);
@@ -295,11 +377,23 @@ const updateUser = async (req, res, next) => {
       user.role = role;
     }
 
+    // Save updated user
     await user.save();
+
+    console.log("User updated successfully:", user.email);
+
+    // Save and broadcast activity
+    const activity = await safelyLogActivity({
+      req,
+      action: "USER_UPDATED",
+      description: `${req.user.name} updated user ${user.name}`,
+      targetUser: user,
+    });
 
     res.status(200).json({
       success: true,
       message: "User updated successfully.",
+      activityLogged: Boolean(activity),
       user: safeUser(user),
     });
   } catch (error) {
@@ -312,8 +406,11 @@ const updateUser = async (req, res, next) => {
   }
 };
 
+// ==========================================
+// DELETE USER
 // DELETE /api/admin/users/:id
-// Delete user
+// ==========================================
+
 const deleteUser = async (req, res, next) => {
   try {
     validateUserId(req.params.id);
@@ -349,19 +446,41 @@ const deleteUser = async (req, res, next) => {
       }
     }
 
+    // Preserve user details before deletion
+    const deletedUser = {
+      _id: user._id,
+      name: user.name,
+      email: user.email,
+    };
+
+    // Delete user from MongoDB
     await user.deleteOne();
+
+    console.log("User deleted successfully:", deletedUser.email);
+
+    // Save and broadcast activity
+    const activity = await safelyLogActivity({
+      req,
+      action: "USER_DELETED",
+      description: `${req.user.name} deleted user ${deletedUser.name}`,
+      targetUser: deletedUser,
+    });
 
     res.status(200).json({
       success: true,
       message: "User deleted successfully.",
+      activityLogged: Boolean(activity),
     });
   } catch (error) {
     next(error);
   }
 };
 
+// ==========================================
+// ACTIVATE / DEACTIVATE USER
 // PATCH /api/admin/users/:id/status
-// Activate or deactivate user
+// ==========================================
+
 const updateUserStatus = async (req, res, next) => {
   try {
     validateUserId(req.params.id);
@@ -405,20 +524,53 @@ const updateUserStatus = async (req, res, next) => {
       }
     }
 
+    // Check whether status actually changes
+    const statusChanged = user.isActive !== isActive;
+
     user.isActive = isActive;
+
+    // Save updated status
     await user.save();
+
+    console.log(
+      isActive
+        ? "User activated successfully:"
+        : "User deactivated successfully:",
+      user.email,
+    );
+
+    let activity = null;
+
+    // Log only when status changes
+    if (statusChanged) {
+      activity = await safelyLogActivity({
+        req,
+        action: isActive ? "USER_ACTIVATED" : "USER_DEACTIVATED",
+
+        description: isActive
+          ? `${req.user.name} activated user ${user.name}`
+          : `${req.user.name} deactivated user ${user.name}`,
+
+        targetUser: user,
+      });
+    }
 
     res.status(200).json({
       success: true,
       message: isActive
         ? "User activated successfully."
         : "User deactivated successfully.",
+      activityLogged: Boolean(activity),
       user: safeUser(user),
     });
   } catch (error) {
     next(error);
   }
 };
+
+// ==========================================
+// EXPORT CONTROLLERS
+// ==========================================
 
 module.exports = {
   getAllUsers,

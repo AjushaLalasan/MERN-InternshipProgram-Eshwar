@@ -2,7 +2,7 @@ const cors = require("cors");
 
 const corsConfig = cors({
   origin: process.env.CLIENT_URL || "http://localhost:5173",
-  methods: ["GET", "POST", "OPTIONS"],
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization"],
   credentials: true,
 });

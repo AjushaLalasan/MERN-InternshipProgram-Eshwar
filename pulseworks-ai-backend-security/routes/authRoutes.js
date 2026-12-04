@@ -49,5 +49,6 @@ router.post(
 
 // Current logged-in user
 router.get("/me", protect, authController.getMe);
+router.post("/logout", authController.logout);
 
 module.exports = router;

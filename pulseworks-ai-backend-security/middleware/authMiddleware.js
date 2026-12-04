@@ -3,15 +3,23 @@ const User = require("../models/User");
 
 const protect = async (req, res, next) => {
   try {
-    const authHeader = req.headers.authorization;
+    // Read JWT from cookie first
+    let token = req.cookies?.token;
 
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    // Optional fallback for Bearer token authentication
+    if (!token) {
+      const authHeader = req.headers.authorization;
+
+      if (authHeader && authHeader.startsWith("Bearer ")) {
+        token = authHeader.split(" ")[1];
+      }
+    }
+
+    if (!token) {
       const error = new Error("Authentication token is required.");
       error.statusCode = 401;
       throw error;
     }
-
-    const token = authHeader.split(" ")[1];
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET, {
       issuer: "pulseworks-api",
