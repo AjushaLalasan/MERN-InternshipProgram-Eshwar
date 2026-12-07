@@ -12,7 +12,6 @@ import Dashboard from "./pages/Dashboard";
 import Users from "./pages/admin/Users";
 import UserForm from "./pages/admin/UserForm";
 import UserDetails from "./pages/admin/UserDetails";
-import "./App.css";
 
 function App() {
   return (
