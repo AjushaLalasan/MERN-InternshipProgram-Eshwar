@@ -12,54 +12,27 @@ console.log("[OK] Environment variables loaded");
 // IMPORT PACKAGES
 // --------------------------------------
 
-const express = require("express");
-const helmet = require("helmet");
 const http = require("http");
-const cookieParser = require("cookie-parser");
 
 // --------------------------------------
-// IMPORT DATABASE CONFIGURATION
+// IMPORT EXPRESS APPLICATION
 // --------------------------------------
 
-const connectDB = require("./config/dbConfig");
+const app = require("./app");
 
 // --------------------------------------
 // IMPORT CONFIGURATION
 // --------------------------------------
 
-const corsConfig = require("./config/corsConfig");
+const connectDB = require("./config/dbConfig");
 const initializeSocket = require("./config/socketConfig");
 
-// Winston Logger - Correct path
+// Winston Logger
 const logger = require("./config/logger");
 
-console.log("[OK] Configuration modules loaded");
-
 // --------------------------------------
-// IMPORT ROUTES
+// SERVER CONFIGURATION
 // --------------------------------------
-
-const authRoutes = require("./routes/authRoutes");
-const adminUserRoutes = require("./routes/adminUserRoutes");
-const activityRoutes = require("./routes/activityRoutes");
-
-console.log("[OK] API routes loaded");
-
-// --------------------------------------
-// IMPORT MIDDLEWARE
-// --------------------------------------
-
-const notFoundMiddleware = require("./middleware/notFoundMiddleware");
-const errorMiddleware = require("./middleware/errorMiddleware");
-const requestLogger = require("./middleware/requestLogger");
-
-console.log("[OK] Middleware modules loaded");
-
-// --------------------------------------
-// CREATE EXPRESS APPLICATION
-// --------------------------------------
-
-const app = express();
 
 const PORT = process.env.PORT || 3000;
 
@@ -68,67 +41,6 @@ const PORT = process.env.PORT || 3000;
 // --------------------------------------
 
 const server = http.createServer(app);
-
-// --------------------------------------
-// INITIALIZE SOCKET.IO
-// --------------------------------------
-
-const io = initializeSocket(server);
-
-// Make Socket.IO available in controllers
-app.set("io", io);
-
-console.log("[OK] Socket.IO initialized");
-
-// --------------------------------------
-// EXPRESS MIDDLEWARES
-// --------------------------------------
-
-app.use(helmet());
-
-app.use(corsConfig);
-
-app.use(express.json({ limit: "10kb" }));
-
-app.use(cookieParser());
-
-// Winston HTTP request logging
-app.use(requestLogger);
-
-console.log("[OK] Express middlewares configured");
-
-// --------------------------------------
-// HEALTH CHECK
-// --------------------------------------
-
-app.get("/", (req, res) => {
-  res.status(200).json({
-    success: true,
-    message: "PulseWorks API is running",
-  });
-});
-
-// --------------------------------------
-// API ROUTES
-// --------------------------------------
-
-app.use("/api/auth", authRoutes);
-
-app.use("/api/admin/users", adminUserRoutes);
-
-app.use("/api/activity", activityRoutes);
-
-console.log("[OK] API routes configured");
-
-// --------------------------------------
-// ERROR HANDLING
-// --------------------------------------
-
-app.use(notFoundMiddleware);
-
-app.use(errorMiddleware);
-
-console.log("[OK] Error handling configured");
 
 // --------------------------------------
 // START SERVER
@@ -168,7 +80,16 @@ const startServer = async () => {
 
     console.log("[OK] MongoDB connected successfully");
 
-    // Step 3: Start HTTP server
+    // Step 3: Initialize Socket.IO
+
+    const io = initializeSocket(server);
+
+    // Make Socket.IO available in controllers
+    app.set("io", io);
+
+    console.log("[OK] Socket.IO initialized");
+
+    // Step 4: Start HTTP server
 
     await new Promise((resolve, reject) => {
       server.once("error", reject);
