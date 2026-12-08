@@ -3,6 +3,7 @@ const bcrypt = require("bcryptjs");
 
 const User = require("../models/User");
 const Activity = require("../models/Activity");
+const logger = require("../config/logger");
 
 // ==========================================
 // SAFE USER RESPONSE
@@ -36,6 +37,7 @@ const validateUserId = (id) => {
 // ==========================================
 
 const logActivity = async ({ req, action, description, targetUser }) => {
+  // Save activity in MongoDB
   const activity = await Activity.create({
     user: req.user._id,
     actorName: req.user.name || req.user.email || "Admin",
@@ -46,6 +48,17 @@ const logActivity = async ({ req, action, description, targetUser }) => {
     targetUserEmail: targetUser.email,
   });
 
+  // Winston audit logging
+  logger.info("AUDIT_EVENT", {
+    module: "USER_MANAGEMENT",
+    action,
+    actorId: req.user._id.toString(),
+    actorName: req.user.name,
+    targetUserId: targetUser._id.toString(),
+    targetUserName: targetUser.name,
+    description,
+  });
+
   // Get Socket.IO instance
   const io = req.app.get("io");
 
@@ -53,8 +66,6 @@ const logActivity = async ({ req, action, description, targetUser }) => {
   if (io) {
     io.emit("activity:new", activity.toObject());
   }
-
-  console.log("Activity saved:", action);
 
   return activity;
 };
@@ -67,7 +78,13 @@ const safelyLogActivity = async (activityData) => {
   try {
     return await logActivity(activityData);
   } catch (error) {
-    console.error("Activity logging failed:", error);
+    logger.error("Activity logging failed", {
+      module: "USER_MANAGEMENT",
+      action: activityData.action,
+      error: error.message,
+      stack: error.stack,
+    });
+
     return null;
   }
 };
@@ -79,9 +96,12 @@ const safelyLogActivity = async (activityData) => {
 
 const getAllUsers = async (req, res, next) => {
   try {
-    let page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
 
-    let limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
+    const limit = Math.min(
+      100,
+      Math.max(1, parseInt(req.query.limit, 10) || 10),
+    );
 
     const search = (req.query.search || "").trim();
     const { role, status } = req.query;
@@ -136,6 +156,10 @@ const getAllUsers = async (req, res, next) => {
       },
     });
   } catch (error) {
+    logger.error("Get all users failed", {
+      error: error.message,
+    });
+
     next(error);
   }
 };
@@ -162,6 +186,11 @@ const getUserById = async (req, res, next) => {
       user: safeUser(user),
     });
   } catch (error) {
+    logger.error("Get user by ID failed", {
+      userId: req.params.id,
+      error: error.message,
+    });
+
     next(error);
   }
 };
@@ -175,7 +204,6 @@ const createUser = async (req, res, next) => {
   try {
     const { name, email, password, role } = req.body;
 
-    // Validate required fields
     if (
       typeof name !== "string" ||
       typeof email !== "string" ||
@@ -189,10 +217,8 @@ const createUser = async (req, res, next) => {
       throw error;
     }
 
-    // Normalize email
     const normalizedEmail = email.trim().toLowerCase();
 
-    // Validate email
     const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     if (!emailPattern.test(normalizedEmail)) {
@@ -201,28 +227,24 @@ const createUser = async (req, res, next) => {
       throw error;
     }
 
-    // Validate name
     if (name.trim().length < 2 || name.trim().length > 50) {
       const error = new Error("Name must contain between 2 and 50 characters.");
       error.statusCode = 400;
       throw error;
     }
 
-    // Validate password
     if (password.length < 8) {
       const error = new Error("Password must contain at least 8 characters.");
       error.statusCode = 400;
       throw error;
     }
 
-    // Validate role
     if (role && !["user", "admin"].includes(role)) {
       const error = new Error("Invalid user role.");
       error.statusCode = 400;
       throw error;
     }
 
-    // Check duplicate email
     const existingUser = await User.findOne({
       email: normalizedEmail,
     });
@@ -233,10 +255,8 @@ const createUser = async (req, res, next) => {
       throw error;
     }
 
-    // Hash password
     const hashedPassword = await bcrypt.hash(password, 12);
 
-    // Save user in MongoDB
     const user = await User.create({
       name: name.trim(),
       email: normalizedEmail,
@@ -245,9 +265,13 @@ const createUser = async (req, res, next) => {
       isActive: true,
     });
 
-    console.log("User saved successfully:", user.email);
+    logger.info("USER_CREATED", {
+      module: "USER_MANAGEMENT",
+      userId: user._id.toString(),
+      email: user.email,
+      createdBy: req.user._id.toString(),
+    });
 
-    // Save and broadcast activity
     const activity = await safelyLogActivity({
       req,
       action: "USER_CREATED",
@@ -266,6 +290,11 @@ const createUser = async (req, res, next) => {
       error.statusCode = 409;
       error.message = "Email already exists.";
     }
+
+    logger.error("Create user failed", {
+      error: error.message,
+      createdBy: req.user?._id?.toString(),
+    });
 
     next(error);
   }
@@ -377,12 +406,15 @@ const updateUser = async (req, res, next) => {
       user.role = role;
     }
 
-    // Save updated user
     await user.save();
 
-    console.log("User updated successfully:", user.email);
+    logger.info("USER_UPDATED", {
+      module: "USER_MANAGEMENT",
+      userId: user._id.toString(),
+      email: user.email,
+      updatedBy: req.user._id.toString(),
+    });
 
-    // Save and broadcast activity
     const activity = await safelyLogActivity({
       req,
       action: "USER_UPDATED",
@@ -401,6 +433,12 @@ const updateUser = async (req, res, next) => {
       error.statusCode = 409;
       error.message = "Email already exists.";
     }
+
+    logger.error("Update user failed", {
+      userId: req.params.id,
+      error: error.message,
+      updatedBy: req.user?._id?.toString(),
+    });
 
     next(error);
   }
@@ -453,12 +491,15 @@ const deleteUser = async (req, res, next) => {
       email: user.email,
     };
 
-    // Delete user from MongoDB
     await user.deleteOne();
 
-    console.log("User deleted successfully:", deletedUser.email);
+    logger.info("USER_DELETED", {
+      module: "USER_MANAGEMENT",
+      userId: deletedUser._id.toString(),
+      email: deletedUser.email,
+      deletedBy: req.user._id.toString(),
+    });
 
-    // Save and broadcast activity
     const activity = await safelyLogActivity({
       req,
       action: "USER_DELETED",
@@ -472,6 +513,12 @@ const deleteUser = async (req, res, next) => {
       activityLogged: Boolean(activity),
     });
   } catch (error) {
+    logger.error("Delete user failed", {
+      userId: req.params.id,
+      error: error.message,
+      deletedBy: req.user?._id?.toString(),
+    });
+
     next(error);
   }
 };
@@ -524,33 +571,30 @@ const updateUserStatus = async (req, res, next) => {
       }
     }
 
-    // Check whether status actually changes
     const statusChanged = user.isActive !== isActive;
 
     user.isActive = isActive;
 
-    // Save updated status
     await user.save();
-
-    console.log(
-      isActive
-        ? "User activated successfully:"
-        : "User deactivated successfully:",
-      user.email,
-    );
 
     let activity = null;
 
-    // Log only when status changes
     if (statusChanged) {
+      const action = isActive ? "USER_ACTIVATED" : "USER_DEACTIVATED";
+
+      logger.info(action, {
+        module: "USER_MANAGEMENT",
+        userId: user._id.toString(),
+        email: user.email,
+        changedBy: req.user._id.toString(),
+      });
+
       activity = await safelyLogActivity({
         req,
-        action: isActive ? "USER_ACTIVATED" : "USER_DEACTIVATED",
-
+        action,
         description: isActive
           ? `${req.user.name} activated user ${user.name}`
           : `${req.user.name} deactivated user ${user.name}`,
-
         targetUser: user,
       });
     }
@@ -564,6 +608,12 @@ const updateUserStatus = async (req, res, next) => {
       user: safeUser(user),
     });
   } catch (error) {
+    logger.error("Update user status failed", {
+      userId: req.params.id,
+      error: error.message,
+      changedBy: req.user?._id?.toString(),
+    });
+
     next(error);
   }
 };

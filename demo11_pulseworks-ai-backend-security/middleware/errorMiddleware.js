@@ -1,8 +1,7 @@
 const multer = require("multer");
+const logger = require("../config/logger");
 
 const errorMiddleware = (err, req, res, next) => {
-  console.error(err);
-
   let statusCode = err.statusCode || 500;
   let message = err.message || "Internal Server Error";
 
@@ -25,9 +24,31 @@ const errorMiddleware = (err, req, res, next) => {
     message = "Invalid ID";
   }
 
+  // MongoDB duplicate key error
   if (err.code === 11000) {
     statusCode = 409;
     message = "Email already registered";
+  }
+
+  // Winston centralized error logging
+  const logData = {
+    method: req.method,
+    url: req.originalUrl,
+    statusCode,
+    message,
+    userId: req.user?._id?.toString() || "Guest",
+    stack: err.stack,
+  };
+
+  if (statusCode >= 500) {
+    logger.error("Application error", logData);
+  } else {
+    logger.warn("Request error", logData);
+  }
+
+  // Send error response
+  if (res.headersSent) {
+    return next(err);
   }
 
   res.status(statusCode).json({

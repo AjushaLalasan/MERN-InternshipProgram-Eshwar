@@ -4,8 +4,12 @@ const { Readable } = require("stream");
 const User = require("../models/User");
 const cloudinary = require("../config/cloudinaryConfig");
 const generateToken = require("../utils/generateToken");
+const logger = require("../config/logger");
 
-// Set JWT in HttpOnly cookie
+// ==========================================
+// SET JWT IN HTTPONLY COOKIE
+// ==========================================
+
 const setTokenCookie = (res, token) => {
   res.cookie("token", token, {
     httpOnly: true,
@@ -15,14 +19,23 @@ const setTokenCookie = (res, token) => {
   });
 };
 
-// Upload profile image to Cloudinary
+// ==========================================
+// UPLOAD PROFILE IMAGE TO CLOUDINARY
+// ==========================================
+
 const uploadToCloudinary = (buffer) => {
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
       {
         folder: "pulseworks-profiles",
         resource_type: "image",
-        transformation: [{ width: 500, height: 500, crop: "limit" }],
+        transformation: [
+          {
+            width: 500,
+            height: 500,
+            crop: "limit",
+          },
+        ],
       },
       (error, result) => {
         if (error) {
@@ -37,7 +50,10 @@ const uploadToCloudinary = (buffer) => {
   });
 };
 
-// Delete profile image from Cloudinary
+// ==========================================
+// DELETE PROFILE IMAGE FROM CLOUDINARY
+// ==========================================
+
 const deleteCloudinaryImage = async (publicId) => {
   if (!publicId) return;
 
@@ -47,15 +63,24 @@ const deleteCloudinaryImage = async (publicId) => {
   });
 };
 
-// Register
+// ==========================================
+// REGISTER
+// POST /api/auth/register
+// ==========================================
+
 exports.register = async (req, res, next) => {
   let uploadedImage;
 
   try {
     const { name, email, password } = req.body;
 
+    // Normalize email
+    const normalizedEmail = email.trim().toLowerCase();
+
     // Check existing user
-    const existingUser = await User.findOne({ email });
+    const existingUser = await User.findOne({
+      email: normalizedEmail,
+    });
 
     if (existingUser) {
       const error = new Error("Email already registered");
@@ -78,8 +103,8 @@ exports.register = async (req, res, next) => {
 
     // Create user
     const user = await User.create({
-      name,
-      email,
+      name: name.trim(),
+      email: normalizedEmail,
       password: hashedPassword,
       profileImage: uploadedImage.secure_url,
       profileImagePublicId: uploadedImage.public_id,
@@ -90,6 +115,13 @@ exports.register = async (req, res, next) => {
 
     // Store JWT in cookie
     setTokenCookie(res, token);
+
+    // Winston logging
+    logger.info("USER_REGISTERED", {
+      module: "AUTH",
+      userId: user._id.toString(),
+      email: user.email,
+    });
 
     res.status(201).json({
       success: true,
@@ -107,8 +139,17 @@ exports.register = async (req, res, next) => {
     if (uploadedImage) {
       try {
         await deleteCloudinaryImage(uploadedImage.public_id);
+
+        logger.info("CLOUDINARY_IMAGE_CLEANUP_SUCCESS", {
+          module: "AUTH",
+          publicId: uploadedImage.public_id,
+        });
       } catch (cleanupError) {
-        console.error("Cloudinary cleanup failed:", cleanupError.message);
+        logger.error("Cloudinary cleanup failed", {
+          module: "AUTH",
+          publicId: uploadedImage.public_id,
+          error: cleanupError.message,
+        });
       }
     }
 
@@ -117,19 +158,39 @@ exports.register = async (req, res, next) => {
       error.message = "Email already registered";
     }
 
+    logger.error("User registration failed", {
+      module: "AUTH",
+      error: error.message,
+      email: req.body?.email,
+    });
+
     next(error);
   }
 };
 
-// Login
+// ==========================================
+// LOGIN
+// POST /api/auth/login
+// ==========================================
+
 exports.login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
 
+    const normalizedEmail = email.trim().toLowerCase();
+
     // Find user and retrieve password
-    const user = await User.findOne({ email }).select("+password");
+    const user = await User.findOne({
+      email: normalizedEmail,
+    }).select("+password");
 
     if (!user) {
+      logger.warn("LOGIN_FAILED", {
+        module: "AUTH",
+        email: normalizedEmail,
+        reason: "User not found",
+      });
+
       const error = new Error("Invalid email or password");
       error.statusCode = 401;
       throw error;
@@ -139,8 +200,29 @@ exports.login = async (req, res, next) => {
     const isMatch = await bcrypt.compare(password, user.password);
 
     if (!isMatch) {
+      logger.warn("LOGIN_FAILED", {
+        module: "AUTH",
+        userId: user._id.toString(),
+        email: user.email,
+        reason: "Invalid password",
+      });
+
       const error = new Error("Invalid email or password");
       error.statusCode = 401;
+      throw error;
+    }
+
+    // Check account status
+    if (!user.isActive) {
+      logger.warn("LOGIN_FAILED", {
+        module: "AUTH",
+        userId: user._id.toString(),
+        email: user.email,
+        reason: "Account inactive",
+      });
+
+      const error = new Error("Account is deactivated");
+      error.statusCode = 403;
       throw error;
     }
 
@@ -149,6 +231,14 @@ exports.login = async (req, res, next) => {
 
     // Store JWT in cookie
     setTokenCookie(res, token);
+
+    // Winston logging
+    logger.info("USER_LOGIN_SUCCESS", {
+      module: "AUTH",
+      userId: user._id.toString(),
+      email: user.email,
+      role: user.role,
+    });
 
     res.status(200).json({
       success: true,
@@ -162,11 +252,22 @@ exports.login = async (req, res, next) => {
       },
     });
   } catch (error) {
+    if (error.statusCode !== 401 && error.statusCode !== 403) {
+      logger.error("Login operation failed", {
+        module: "AUTH",
+        error: error.message,
+      });
+    }
+
     next(error);
   }
 };
 
-// Get logged-in user
+// ==========================================
+// GET LOGGED-IN USER
+// GET /api/auth/me
+// ==========================================
+
 exports.getMe = async (req, res, next) => {
   try {
     res.status(200).json({
@@ -180,11 +281,20 @@ exports.getMe = async (req, res, next) => {
       },
     });
   } catch (error) {
+    logger.error("Get current user failed", {
+      module: "AUTH",
+      error: error.message,
+    });
+
     next(error);
   }
 };
 
-// Logout
+// ==========================================
+// LOGOUT
+// POST /api/auth/logout
+// ==========================================
+
 exports.logout = async (req, res, next) => {
   try {
     res.clearCookie("token", {
@@ -193,11 +303,22 @@ exports.logout = async (req, res, next) => {
       sameSite: "lax",
     });
 
+    logger.info("USER_LOGOUT", {
+      module: "AUTH",
+      userId: req.user?._id?.toString() || "Unknown",
+      email: req.user?.email || "Unknown",
+    });
+
     res.status(200).json({
       success: true,
       message: "Logout successful",
     });
   } catch (error) {
+    logger.error("Logout failed", {
+      module: "AUTH",
+      error: error.message,
+    });
+
     next(error);
   }
 };
