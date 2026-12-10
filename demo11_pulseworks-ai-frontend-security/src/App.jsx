@@ -18,7 +18,7 @@ function App() {
     <AuthProvider>
       <BrowserRouter>
         <Routes>
-          {/* Public Routes */}
+          {/* Public Routes All */}
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
 

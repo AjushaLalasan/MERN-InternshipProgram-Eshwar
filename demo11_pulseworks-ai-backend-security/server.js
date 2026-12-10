@@ -84,7 +84,7 @@ const startServer = async () => {
 
     const io = initializeSocket(server);
 
-    // Make Socket.IO available in controllers
+    // Make Socket.IO available in controllers--
     app.set("io", io);
 
     console.log("[OK] Socket.IO initialized");
