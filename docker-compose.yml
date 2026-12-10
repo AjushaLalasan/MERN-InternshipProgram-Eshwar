@@ -48,7 +48,7 @@ services:
       - pulseworks-network
 
 # ---------------------------------
-# DOCKER NETWORK
+# DOCKER NETWORK --
 # ---------------------------------
 
 networks:
