@@ -16,3 +16,4 @@ app.use("/api/employees", employeeRoutes);
 app.listen(port, () => {
   console.log(`Server is running on http://localhost:${port}`);
 });
+//CRUD MongoDb
