@@ -2,9 +2,13 @@ const { Server } = require("socket.io");
 const socketAuth = require("../middleware/socketAuth");
 
 const initializeSocket = (server) => {
+  // Get frontend URL from environment variables
+  const allowedOrigin = process.env.CLIENT_URL || "http://localhost:5173";
+
   const io = new Server(server, {
     cors: {
-      origin: "http://localhost:5173",
+      origin: allowedOrigin,
+      methods: ["GET", "POST"],
       credentials: true,
     },
   });

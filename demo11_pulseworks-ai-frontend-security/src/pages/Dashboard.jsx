@@ -48,7 +48,7 @@ function Dashboard() {
       socket.disconnect();
       await logout();
       navigate("/login");
-    } catch (error) {
+    } catch {
       alert("Logout failed");
     }
   };
