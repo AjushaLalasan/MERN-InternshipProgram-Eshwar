@@ -6,7 +6,7 @@ import Projects from "./pages/Projects";
 import Navbar from "./components/Navbar";
 import Employees from "./pages/Employees";
 import EmployeeLists from "./pages/EmployeeLists";
-
+// Router & Axios
 function App() {
   return (
     <>
